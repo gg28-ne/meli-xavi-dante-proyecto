@@ -14,7 +14,6 @@ services:
     # TODO F3: decidir reinicio y dependencia del backend una vez conectado.
 
   backend:
-    profiles: [taller]
     build: ./backend
     environment:
       PORT: 3000
@@ -32,7 +31,6 @@ services:
     # TODO F3: healthcheck de /api/health y dependencia de MariaDB saludable.
 
   mariadb:
-    profiles: [taller]
     image: mariadb:11.4
     environment:
       TZ: Europe/Madrid
@@ -45,7 +43,6 @@ services:
     # No publicar el puerto 3306.
 
   phpmyadmin:
-    profiles: [taller]
     image: phpmyadmin:5.2.2-apache
     environment:
       PMA_HOST: mariadb
@@ -55,7 +52,6 @@ services:
     # No publicar un puerto externo para saltarse esa protección.
 
   backup:
-    profiles: [taller]
     image: mariadb:11.4
     command: ["sh", "/scripts/backup.sh"]
     environment:
