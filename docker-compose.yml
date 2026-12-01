@@ -9,9 +9,14 @@ services:
       - "${APP_PORT:-8085}:80"
     volumes:
       - ./frontend:/usr/share/nginx/html:ro
-      # TODO F3: montar .htpasswd en la ruta elegida de Nginx, en solo lectura.
+      - ./nginx/.htpasswd:/etc/nginx/.htpasswd:ro
     networks: [publica, privada]
-    # TODO F3: decidir reinicio y dependencia del backend una vez conectado.
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+      phpmyadmin:
+        condition: service_started
 
   backend:
     build: ./backend
@@ -19,37 +24,52 @@ services:
       PORT: 3000
       DB_HOST: mariadb
       DB_PORT: 3306
-      # TODO F3: pasar DB_NAME, DB_USER y DB_PASSWORD desde .env.
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-flash-lite-latest}
       DEBUG_CHAT: ${DEBUG_CHAT:-true}
       TZ: Europe/Madrid
-    # CORRECCIÓN PROPORCIONADA: privada llega a MariaDB; publica permite salir a Gemini.
-    # networks está al nivel de environment/healthcheck, nunca dentro de healthcheck.
-    # No publicar el puerto 3000 en el host.
     networks: [publica, privada]
-    # TODO F3: healthcheck de /api/health y dependencia de MariaDB saludable.
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    depends_on:
+      mariadb:
+        condition: service_healthy
 
   mariadb:
     image: mariadb:11.4
     environment:
       TZ: Europe/Madrid
-      # TODO F3: configurar MARIADB_DATABASE, MARIADB_USER,
-      # MARIADB_PASSWORD y MARIADB_ROOT_PASSWORD con las variables .env.
+      MARIADB_DATABASE: ${DB_NAME}
+      MARIADB_USER: ${DB_USER}
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
     networks: [privada]
-    # TODO F3: volumen datos_mariadb en /var/lib/mysql.
-    # TODO F3: montar database/init.sql en /docker-entrypoint-initdb.d/01-init.sql:ro.
-    # TODO F3: healthcheck con healthcheck.sh --connect --innodb_initialized.
-    # No publicar el puerto 3306.
+    volumes:
+      - datos_mariadb:/var/lib/mysql
+      - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
 
   phpmyadmin:
     image: phpmyadmin:5.2.2-apache
     environment:
       PMA_HOST: mariadb
-      # TODO F3: PMA_ABSOLUTE_URI para acceso a través de /phpmyadmin/.
+      PMA_ABSOLUTE_URI: ${PMA_ABSOLUTE_URI}
     networks: [privada]
-    # TODO F3: dependencia y acceso restringido a través de Nginx.
-    # No publicar un puerto externo para saltarse esa protección.
+    depends_on:
+      mariadb:
+        condition: service_healthy
 
   backup:
     image: mariadb:11.4
